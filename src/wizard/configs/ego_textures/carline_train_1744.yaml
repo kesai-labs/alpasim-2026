@@ -1,0 +1,26 @@
+# @package _global_
+# Carline ego hoods (AlpaSim main 58d2559, PR #248) for the train_1744 scenes. The banks and the
+# scene -> bank map were generated offline with main's ego_hoods.py (RENDER_VERSION 1);
+# the wizard generates nothing. Front-wide hoods only (as today, no rear hoods):
+#   runtime.simulation_config.ego_mask_overrides_file=/mnt/ego-hood-set/overrides_front_only.yaml
+# defines.ego_hood_banks is the directory that holds one directory per scene set (banks/ and overrides.yaml),
+# e.g. +ego_textures=carline_train_1744 defines.ego_hood_banks=/path/to/ego_hood_banks
+defines:
+  ego_hood_banks: ???
+services:
+  renderer:
+    volumes:
+      - "${scenes.scene_cache}:/mnt/nre-data"
+      - "${defines.ego_hood_banks}/train_1744/banks:/mnt/ego-hoods"
+  runtime:
+    volumes:
+      - "${scenes.scene_cache}:/mnt/nre-data"
+      - "${wizard.log_dir}:/mnt/log_dir"
+      - "${or:${wizard.array_job_dir},${wizard.log_dir}}:/mnt/array_job_dir"
+      - "${repo-relative:'src'}:/repo/src"
+      - "${repo-relative:'plugins'}:/repo/plugins"
+      - "${defines.ego_hood_banks}/train_1744:/mnt/ego-hood-set"
+runtime:
+  simulation_config:
+    ego_mask_rig_config_id: null
+    ego_mask_overrides_file: /mnt/ego-hood-set/overrides.yaml

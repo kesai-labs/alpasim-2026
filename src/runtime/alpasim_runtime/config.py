@@ -341,6 +341,8 @@ class SimulationConfig:
     image_format: str = "jpeg"  # Literal["jpeg", "png"]
     # Rig/directory in ego-hoods to use for ego masking. If None, no ego masking will be done.
     ego_mask_rig_config_id: str | None = None
+    # YAML file mapping source clip IDs to banks/cameras; unlisted clips use the default.
+    ego_mask_overrides_file: str | None = None
     planner_delay_us: int = (
         0  # models time delays from image capture to planner output to controller
     )

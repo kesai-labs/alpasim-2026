@@ -30,6 +30,7 @@ from alpasim_grpc.v0.sensorsim_pb2 import (
 from alpasim_grpc.v0.sensorsim_pb2_grpc import SensorsimServiceStub
 from alpasim_runtime.camera_catalog import CameraCatalog
 from alpasim_runtime.config import SimulationConfig
+from alpasim_runtime.errors import InvalidSceneError
 from alpasim_runtime.services.service_base import ServiceBase, SessionInfo
 from alpasim_runtime.services.session_configs import RendererSessionConfig
 from alpasim_runtime.telemetry.rpc_wrapper import profiled_rpc_call
@@ -233,16 +234,31 @@ class SensorsimService(ServiceBase[SensorsimServiceStub]):
         return self._available_ego_masks
 
     @staticmethod
+    def _ego_mask_cameras(session_info: SessionInfo) -> list[str] | None:
+        """Cameras the session's clip override patches; None without an override."""
+        cfg = session_info.session_config
+        if not isinstance(cfg, RendererSessionConfig):
+            return None
+        return cfg.ego_mask_camera_logical_ids
+
+    @staticmethod
     def determine_ego_mask_id(
         available_ego_masks: AvailableEgoMasksReturn,
         camera_logical_id: str,
         ego_mask_rig_config_id: str | None,
+        ego_mask_camera_logical_ids: list[str] | None = None,
     ) -> str | None:
         """
         Determine the ego mask ID for a given camera and rig configuration.
         Returns the ego mask ID if found, otherwise None.
         """
         if ego_mask_rig_config_id is None:
+            return None
+
+        if (
+            ego_mask_camera_logical_ids is not None
+            and camera_logical_id not in ego_mask_camera_logical_ids
+        ):
             return None
 
         ego_mask_id = None
@@ -432,7 +448,10 @@ class SensorsimService(ServiceBase[SensorsimServiceStub]):
 
         for camera, trigger in camera_triggers:
             ego_mask_id = self.determine_ego_mask_id(
-                available_ego_masks, camera.logical_id, ego_mask_rig_config_id
+                available_ego_masks,
+                camera.logical_id,
+                ego_mask_rig_config_id,
+                self._ego_mask_cameras(session_info),
             )
 
             rgb_request = self.construct_rgb_render_request(
@@ -487,7 +506,10 @@ class SensorsimService(ServiceBase[SensorsimServiceStub]):
 
         for camera, trigger in camera_triggers:
             ego_mask_id = self.determine_ego_mask_id(
-                available_ego_masks, camera.logical_id, ego_mask_rig_config_id
+                available_ego_masks,
+                camera.logical_id,
+                ego_mask_rig_config_id,
+                self._ego_mask_cameras(session_info),
             )
 
             rgb_request = self.construct_rgb_render_request(
@@ -553,7 +575,10 @@ class SensorsimService(ServiceBase[SensorsimServiceStub]):
         session_info = self._require_session_info()
         available_ego_masks = await self.get_available_ego_masks()
         ego_mask_id = self.determine_ego_mask_id(
-            available_ego_masks, camera.logical_id, ego_mask_rig_config_id
+            available_ego_masks,
+            camera.logical_id,
+            ego_mask_rig_config_id,
+            self._ego_mask_cameras(session_info),
         )
 
         request = self.construct_rgb_render_request(
@@ -605,3 +630,21 @@ class SensorsimService(ServiceBase[SensorsimServiceStub]):
         await self._camera_catalog.merge_local_and_sensorsim_cameras(
             scene_id, sensorsim_cameras
         )
+        # Only clips with an override are checked: without one nothing changes.
+        if not self.skip and cfg.ego_mask_camera_logical_ids is not None:
+            available = await self.get_available_ego_masks()
+            bank_masks = [
+                mask.ego_mask_id
+                for mask in available.ego_mask_metadata
+                if mask.ego_mask_id.rig_config_id == cfg.ego_mask_rig_config_id
+            ]
+            for camera_id in cfg.ego_mask_camera_logical_ids:
+                matches = sum(
+                    mask.camera_logical_id == camera_id for mask in bank_masks
+                )
+                if matches != 1:
+                    raise InvalidSceneError(
+                        scene_id,
+                        f"Ego texture bank {cfg.ego_mask_rig_config_id!r} requires exactly "
+                        f"one mask for camera {camera_id!r}; renderer returned {matches}",
+                    )

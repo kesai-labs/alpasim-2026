@@ -539,6 +539,7 @@ class EventBasedRollout:
                         gt_ego_trajectory=self.unbound.gt_ego_trajectory,
                         image_format=self.unbound.image_format,
                         ego_mask_rig_config_id=self.unbound.ego_mask_rig_config_id,
+                        ego_mask_camera_logical_ids=self.unbound.ego_mask_camera_logical_ids,
                     ),
                 )
             )

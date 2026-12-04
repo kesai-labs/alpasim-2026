@@ -9,6 +9,7 @@ import logging
 import os
 import uuid
 from dataclasses import dataclass, replace
+from functools import lru_cache
 
 import numpy as np
 from alpasim_grpc.v0.logging_pb2 import RolloutMetadata
@@ -20,6 +21,7 @@ from alpasim_runtime.config import (
     SimulationConfig,
     VehicleConfig,
 )
+from alpasim_runtime.ego_masks import load_ego_mask_overrides
 from alpasim_runtime.errors import InvalidSceneError
 from alpasim_runtime.services.renderer import RendererService
 from alpasim_runtime.services.sensorsim_service import ImageFormat
@@ -29,6 +31,9 @@ from alpasim_utils.scene_data_source import SceneDataSource
 from trajdata.maps import VectorMap
 
 logger = logging.getLogger(__name__)
+
+# Read once per worker process.
+_ego_mask_overrides = lru_cache(maxsize=None)(load_ego_mask_overrides)
 
 
 @dataclass(frozen=True)
@@ -190,7 +195,7 @@ class UnboundRollout:
     first_camera_frame_ranges_us: dict[str, range]
     force_gt_period: range
     image_format: ImageFormat
-    ego_mask_rig_config_id: str
+    ego_mask_rig_config_id: str | None
     assert_zero_decision_delay: bool
     transform_ego_coords_ds_to_aabb: Pose
     ego_aabb: AABB
@@ -211,6 +216,8 @@ class UnboundRollout:
     hidden_traffic_objs: TrafficObjects | None = None
 
     render_bundling: RenderBundling = RenderBundling.NONE
+    # None preserves global bank behavior; a list is a validated per-clip selection.
+    ego_mask_camera_logical_ids: list[str] | None = None
 
     @staticmethod
     def create(
@@ -229,6 +236,24 @@ class UnboundRollout:
         so the rollout begins that far into the clip; the rest of the timing is
         derived as if the recording were that much shorter.
         """
+        ego_mask_rig_config_id = simulation_config.ego_mask_rig_config_id
+        ego_mask_camera_logical_ids = None
+        if simulation_config.ego_mask_overrides_file is not None:
+            override = _ego_mask_overrides(
+                simulation_config.ego_mask_overrides_file
+            ).get(scene_id)
+            if override is not None:
+                configured_cameras = {
+                    cam.logical_id for cam in simulation_config.cameras
+                }
+                ego_mask_rig_config_id = override.rig_config_id
+                ego_mask_camera_logical_ids = [
+                    camera
+                    for camera in override.camera_logical_ids
+                    if camera in configured_cameras
+                ]
+            else:
+                logger.warning("No ego mask override for clip %s", scene_id)
         camera_configs = list(simulation_config.cameras)
         renderer_service.validate_timing_alignment(simulation_config)
         rig = (
@@ -348,7 +373,8 @@ class UnboundRollout:
             image_format={"jpeg": ImageFormat.JPEG, "png": ImageFormat.PNG}[
                 simulation_config.image_format
             ],
-            ego_mask_rig_config_id=simulation_config.ego_mask_rig_config_id,
+            ego_mask_rig_config_id=ego_mask_rig_config_id,
+            ego_mask_camera_logical_ids=ego_mask_camera_logical_ids,
             assert_zero_decision_delay=simulation_config.assert_zero_decision_delay,
             transform_ego_coords_ds_to_aabb=get_ds_rig_to_aabb_center_transform(
                 vehicle

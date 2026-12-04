@@ -57,3 +57,4 @@ class RendererSessionConfig:
     gt_ego_trajectory: Trajectory
     image_format: str
     ego_mask_rig_config_id: str | None
+    ego_mask_camera_logical_ids: list[str] | None = None
