@@ -69,6 +69,33 @@ def get_ds_rig_to_aabb_center_transform(vehicle_config: VehicleConfig) -> Pose:
     )
 
 
+def _synthetic_first_camera_frame_ranges_us(
+    rig: Rig,
+    camera_configs: list[RuntimeCameraConfig],
+) -> dict[str, range]:
+    """First frame range of every configured camera, for a rig without camera timestamps.
+
+    Each camera's first frame opens at the trajectory start and lasts its shutter
+    duration. Raises ValueError for a configured camera the rig does not offer.
+    """
+    available_logical_ids = {camera_id.logical_name for camera_id in rig.camera_ids}
+    missing_logical_ids = [
+        camera_cfg.logical_id
+        for camera_cfg in camera_configs
+        if camera_cfg.logical_id not in available_logical_ids
+    ]
+    if missing_logical_ids:
+        raise ValueError(
+            f"Configured camera(s) {', '.join(missing_logical_ids)} are not present in rig "
+            f"{rig.sequence_id!r}. Available cameras: {', '.join(sorted(available_logical_ids))}."
+        )
+    base_start_us = rig.trajectory.time_range_us.start
+    return {
+        camera_cfg.logical_id: range(base_start_us, base_start_us + camera_cfg.shutter_duration_us)
+        for camera_cfg in camera_configs
+    }
+
+
 def _build_rollout_timing(
     simulation_config: SimulationConfig,
     rig: Rig,
@@ -90,11 +117,21 @@ def _build_rollout_timing(
     # ``first_camera_frame_end_us`` raises through ``first_camera_frame_ranges_us``
     # when no cameras are configured.  Headless rollouts fall back to the GT
     # trajectory start as the render anchor.
-    if camera_logical_ids:
+    if camera_logical_ids and rig.camera_frame_ranges_us:
         first_camera_frame_ranges_us = rig.first_camera_frame_ranges_us(
             camera_logical_ids
         )
         render_start_us = rig.first_camera_frame_end_us(camera_logical_ids)
+    elif camera_logical_ids:
+        # Trajdata-backed MTGS scenes expose camera ids but carry no per-frame camera
+        # timestamps, so the first frame range is synthesized from the scene start and
+        # the runtime shutter durations.
+        first_camera_frame_ranges_us = _synthetic_first_camera_frame_ranges_us(
+            rig, camera_configs
+        )
+        render_start_us = min(
+            frame_range.stop for frame_range in first_camera_frame_ranges_us.values()
+        )
     else:
         first_camera_frame_ranges_us = {}
         render_start_us = rig.trajectory.time_range_us.start

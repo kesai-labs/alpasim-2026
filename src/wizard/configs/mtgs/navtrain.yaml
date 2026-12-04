@@ -1,0 +1,108 @@
+# @package _global_
+# World Engine MTGS reconstructions of nuPlan scenes as a scene source: the trajdata scene provider over a prebuilt
+# trajdata cache, rendered by the MTGS Gaussian-splatting server. No physics service: nuPlan scenes have no ground
+# mesh, so the ego's height, pitch and roll follow the logged ego (as on upstream's nuPlan challenge track).
+#
+# Timing, cameras, route, driver and topology come from the caller. Environment:
+#   ALPASIM_NUPLAN_ROOT            World Engine root holding navtrain/assets and navtrain/configs
+#   ALPASIM_NUPLAN_TRAJDATA_CACHE  trajdata cache of the scenes to drive (built with nuPlan's 20 Hz frames)
+#   ALPASIM_NUPLAN_SCENE_CONFIGS   one scene config per scene: the scene's central token only
+#   ALPASIM_NUPLAN_ENV             trajdata environment of the scenes: nuplan_train or nuplan_val (default nuplan_train)
+#
+#   alpasim_wizard ... +mtgs=navtrain scenes.scene_ids='[<scene id>, ...]'
+
+defines:
+  worldengine_root: ${oc.env:ALPASIM_NUPLAN_ROOT}
+  nuplan_trajdata_cache: ${oc.env:ALPASIM_NUPLAN_TRAJDATA_CACHE}
+  nuplan_scene_configs: ${oc.env:ALPASIM_NUPLAN_SCENE_CONFIGS}
+
+wizard:
+  run_sim_services: ["renderer", "controller", "runtime"]
+
+services:
+  renderer:
+    image: ${defines.base_image}
+    external_image: false
+    volumes:
+      - "${wizard.log_dir}:/mnt/log_dir"
+      - "${defines.worldengine_root}:${defines.worldengine_root}"
+      - "${defines.nuplan_trajdata_cache}:${defines.nuplan_trajdata_cache}"
+      - "${defines.nuplan_scene_configs}:${defines.nuplan_scene_configs}"
+      - "${repo-relative:'src'}:/repo/src"
+      - "${repo-relative:'plugins'}:/repo/plugins"
+    environments:
+      - UV_LINK_MODE=copy
+      # gsplat's CUDA kernels for H100 (sm_90) + PTX
+      - "TORCH_CUDA_ARCH_LIST=9.0+PTX"
+    command:
+      - "uv run alpasim-mtgs-server"
+      - "--user-config=/mnt/log_dir/{runtime_config_name}"
+      - "--host=0.0.0.0"
+      - "--port={port}"
+      - "--cache-size=${defines.nre_cache_size}"
+      # fisheye cameras rendered by gsplat itself (no wide pinhole + remap, no gray veil)
+      - "--direct-fisheye"
+      - "--log-level=${wizard.log_level}"
+
+  runtime:
+    volumes:
+      - "${defines.worldengine_root}:${defines.worldengine_root}"
+      - "${defines.nuplan_trajdata_cache}:${defines.nuplan_trajdata_cache}"
+      - "${defines.nuplan_scene_configs}:${defines.nuplan_scene_configs}"
+      - "${wizard.log_dir}:/mnt/log_dir"
+      - "${or:${wizard.array_job_dir},${wizard.log_dir}}:/mnt/array_job_dir"
+      - "${repo-relative:'src'}:/repo/src"
+      - "${repo-relative:'plugins'}:/repo/plugins"
+
+scenes:
+  scene_cache: ${defines.worldengine_root}
+  test_suite_id: null
+
+runtime:
+  scene_provider:
+    kind: trajdata
+    usdz: null
+    trajdata:
+      cache_location: ${defines.nuplan_trajdata_cache}
+      desired_dt: 0.1
+      load_vector_map: true
+      vector_map_params:
+        incl_road_lanes: true
+        incl_road_areas: true
+        incl_road_edges: true
+        incl_traffic_signs: true
+        incl_wait_lines: true
+        collate: false
+        keep_in_memory: true
+      rebuild_cache: false
+      rebuild_maps: false
+      num_workers: 4
+      dataset:
+        name: ${oc.env:ALPASIM_NUPLAN_ENV,nuplan_train}
+        data_dir: ${defines.worldengine_root}
+        extra_params:
+          config_dir: ${defines.nuplan_scene_configs}
+          num_timesteps_before: 30
+          num_timesteps_after: 130
+          asset_base_path: ${defines.worldengine_root}
+
+  endpoints:
+    physics:
+      skip: true
+    trafficsim:
+      skip: true
+
+  simulation_config:
+    # One render_rgb call per camera: our runtime's aggregated-render path does not match the proto (rgb_returns).
+    render_bundling: NONE
+    physics_update_mode: NONE
+    min_traffic_duration_us: 0
+    assert_zero_decision_delay: false
+
+eval:
+  # MTGS renders the nuPlan rig: the image scorer and the video's main camera have to use one of its ids.
+  scorers:
+    image:
+      camera_logical_id: CAM_F0
+  video:
+    camera_id_to_render: CAM_F0

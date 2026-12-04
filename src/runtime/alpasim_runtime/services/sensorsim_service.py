@@ -335,6 +335,7 @@ class SensorsimService(ServiceBase[SensorsimServiceStub]):
         definition = self._camera_catalog.get_camera_definition(
             scene_id, camera.logical_id
         )
+        ego_pose = trajectory_to_pose_pair(ego_trajectory, delta=None)
         sensor_pose = trajectory_to_pose_pair(
             ego_trajectory,
             delta=definition.rig_to_camera,
@@ -348,6 +349,7 @@ class SensorsimService(ServiceBase[SensorsimServiceStub]):
             frame_start_us=start_us,
             frame_end_us=end_us,
             sensor_pose=sensor_pose,
+            ego_pose=ego_pose,
             dynamic_objects=dynamic_objects,
             image_format=image_format,
             image_quality=95,
