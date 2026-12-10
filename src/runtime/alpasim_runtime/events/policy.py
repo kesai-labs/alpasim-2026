@@ -16,6 +16,7 @@ import time
 import numpy as np
 from alpasim_grpc.v0.controller_pb2 import DirectControl
 from alpasim_runtime.events.base import (
+    DriverRequestedTerminationError,
     EndSimulationException,
     EventPriority,
     EventQueue,
@@ -26,6 +27,7 @@ from alpasim_runtime.events.state import RolloutState, ServiceBundle
 from alpasim_runtime.route_generator import RouteGenerator
 from alpasim_runtime.telemetry.telemetry_context import try_get_context
 from alpasim_utils import geometry
+from alpasim_utils.scenario import TrafficObject
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +50,7 @@ class PolicyEvent(RecurringEvent):
         camera_ids: list[str],
         route_generator: RouteGenerator | None,
         send_recording_ground_truth: bool,
+        fail_on_driver_termination: bool = False,
     ):
         super().__init__(timestamp_us=timestamp_us)
         self.interval_us = policy_timestep_us
@@ -55,6 +58,7 @@ class PolicyEvent(RecurringEvent):
         self.camera_ids = camera_ids
         self.route_generator = route_generator
         self.send_recording_ground_truth = send_recording_ground_truth
+        self.fail_on_driver_termination = fail_on_driver_termination
 
     async def run(self, state: RolloutState, queue: EventQueue) -> None:
         step_start_us = self.timestamp_us
@@ -159,11 +163,15 @@ class PolicyEvent(RecurringEvent):
             return
 
         # --- Driver query ---
-        actor_states = tuple(
-            (obj, obj.trajectory.interpolate_pose(step_start_us))
-            for obj in state.traffic_objs.values()
-            if step_start_us in obj.trajectory.time_range_us
-        )
+        # Ground-truth actor states are privileged data: only a driver that
+        # also receives the recording ground truth gets them.
+        actor_states: tuple[tuple[TrafficObject, geometry.Pose], ...] = ()
+        if self.send_recording_ground_truth:
+            actor_states = tuple(
+                (obj, obj.trajectory.interpolate_pose(step_start_us))
+                for obj in state.traffic_objs.values()
+                if step_start_us in obj.trajectory.time_range_us
+            )
         decision, terminate_session = await svc.driver.drive(
             time_now_us=step_start_us,
             time_query_us=target_time_us,
@@ -173,10 +181,18 @@ class PolicyEvent(RecurringEvent):
         state.data_sensorsim_to_driver = None  # Consumed
 
         if terminate_session:
-            logger.info(
-                "Driver requested session termination at sim_time=%d us", step_start_us
+            if not self.fail_on_driver_termination:
+                logger.info(
+                    "Driver requested session termination at sim_time=%d us",
+                    step_start_us,
+                )
+                raise EndSimulationException()
+            message = (
+                "Driver requested session termination at "
+                f"sim_time={step_start_us} us"
             )
-            raise EndSimulationException()
+            logger.warning(message)
+            raise DriverRequestedTerminationError(message)
 
         if isinstance(decision, DirectControl):
             state.step_context.direct_control = decision

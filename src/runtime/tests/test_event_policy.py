@@ -12,7 +12,11 @@ from unittest.mock import AsyncMock
 import numpy as np
 import pytest
 from alpasim_runtime.config import PhysicsUpdateMode
-from alpasim_runtime.events.base import EndSimulationException, EventQueue
+from alpasim_runtime.events.base import (
+    DriverRequestedTerminationError,
+    EndSimulationException,
+    EventQueue,
+)
 from alpasim_runtime.events.physics import PhysicsEvent, PhysicsTarget
 from alpasim_runtime.events.policy import (
     PolicyEvent,
@@ -70,15 +74,26 @@ class TestPolicyEvent:
         assert call_kwargs["time_query_us"] == 300_000
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("send_recording_ground_truth", [True, False])
     async def test_run_sends_present_actors_posed_at_the_step(
         self,
-        policy_event: PolicyEvent,
+        send_recording_ground_truth: bool,
+        service_bundle: ServiceBundle,
         rollout_state: RolloutState,
         mock_driver: AsyncMock,
         simple_trajectory: Trajectory,
     ):
-        """Actors whose trajectory covers the step are passed to drive(), posed
-        at the step time; actors outside their trajectory's time range are not."""
+        """With recording ground truth on, actors whose trajectory covers the
+        step are passed to drive(), posed at the step time, and actors outside
+        their trajectory's time range are not. With it off, no actor is passed."""
+        policy_event = PolicyEvent(
+            timestamp_us=200_000,
+            policy_timestep_us=100_000,
+            services=service_bundle,
+            camera_ids=["cam_front"],
+            route_generator=None,
+            send_recording_ground_truth=send_recording_ground_truth,
+        )
         rollout_state.traffic_objs["car"] = TrafficObject(
             track_id="car",
             aabb=AABB(4.5, 2.0, 1.6),
@@ -101,6 +116,9 @@ class TestPolicyEvent:
         await policy_event.run(rollout_state, EventQueue())
 
         actor_states = mock_driver.drive.call_args.kwargs["actor_states"]
+        if not send_recording_ground_truth:
+            assert actor_states == ()
+            return
         assert [obj.track_id for obj, _ in actor_states] == ["car"]
         ((_, pose),) = actor_states
         np.testing.assert_allclose(
@@ -199,7 +217,27 @@ class TestPolicyEvent:
         drive_traj = simple_trajectory.clip(200_000, 300_001)
         mock_driver.drive.return_value = (drive_traj, True)
 
-        with pytest.raises(EndSimulationException):
+        with pytest.raises(EndSimulationException) as raised:
+            await policy_event.run(rollout_state, EventQueue())
+        assert not isinstance(raised.value, DriverRequestedTerminationError)
+
+    @pytest.mark.asyncio
+    async def test_run_raises_terminal_failure_on_terminate_in_challenge_runs(
+        self,
+        policy_event: PolicyEvent,
+        rollout_state: RolloutState,
+        mock_driver: AsyncMock,
+        simple_trajectory: Trajectory,
+    ):
+        """With fail_on_driver_termination, a driver-requested termination is a failed rollout."""
+        policy_event.fail_on_driver_termination = True
+        drive_traj = simple_trajectory.clip(200_000, 300_001)
+        mock_driver.drive.return_value = (drive_traj, True)
+
+        with pytest.raises(
+            DriverRequestedTerminationError,
+            match="Driver requested session termination at sim_time=200000 us",
+        ):
             await policy_event.run(rollout_state, EventQueue())
 
     @pytest.mark.asyncio

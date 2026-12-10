@@ -36,6 +36,7 @@ def test_initial_event_schedule_uses_policy_and_end_timestamps() -> None:
     rollout.broadcaster = MagicMock()
     rollout.planner_delay_buffer = MagicMock()
     rollout.route_generator = None
+    rollout.eval_config = None
     rollout.renderer_service = MagicMock()
 
     class _FakeRenderEvent(Event):
