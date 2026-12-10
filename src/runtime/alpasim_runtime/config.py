@@ -441,6 +441,9 @@ class UserSimulatorConfig:
 
     # Number of times to retry a rollout after a failed attempt.
     max_rollout_retries: int = 2
+    # When true, only a failed bundled render call is retried; any other
+    # failure is final (the rule of upstream's e2e_challenge).
+    retry_renderer_failures_only: bool = False
 
     renderer: RendererConfig = MISSING
 

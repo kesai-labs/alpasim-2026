@@ -62,9 +62,7 @@ def process_road(
     is_junction_road = road.attrib.get("junction", "-1") != "-1"
 
     # Sample the road centerline
-    center_x, center_y, center_z, road_headings, s_grid = sample_centerline(
-        road, resolution
-    )
+    center_x, center_y, center_z, road_headings, _ = sample_centerline(road, resolution)
     if center_x.size == 0:
         return min_xyz, max_xyz  # Nothing to do
 
@@ -79,6 +77,10 @@ def process_road(
     lane_offsets, lane_types, lane_directions = gather_lane_offsets_all_sections(
         lane_elem_lanes
     )
+
+    # Build width samples along s grid: index times resolution, and artificial
+    # road edges at height 0 below, as upstream's e2e_challenge builds the map.
+    s_grid = np.arange(center_x.shape[0]) * resolution
 
     # Apply lane offset to centerline
     center_x, center_y = _apply_lane_offset(
@@ -449,7 +451,7 @@ def _create_artificial_edges(
             [
                 artificial_left_x,
                 artificial_left_y,
-                center_z,
+                np.zeros_like(artificial_left_x),
             ],
             axis=1,
         )
@@ -468,7 +470,7 @@ def _create_artificial_edges(
             [
                 artificial_right_x,
                 artificial_right_y,
-                center_z,
+                np.zeros_like(artificial_right_x),
             ],
             axis=1,
         )

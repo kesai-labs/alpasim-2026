@@ -29,3 +29,9 @@ class InvalidSceneError(RolloutError):
         super().__init__(f"INVALID_SCENE: Scene {scene_id!r} is invalid: {detail}")
         self.scene_id = scene_id
         self.detail = detail
+
+
+class RendererInfrastructureError(RolloutError):
+    """Raised when the bundled render call of the renderer fails."""
+
+    error_code = runtime_pb2.ROLLOUT_ERROR_CODE_RENDERER_INFRASTRUCTURE

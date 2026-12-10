@@ -67,8 +67,12 @@ class ServiceBase(ABC, Generic[StubType]):
 
     @property
     def channel_options(self) -> list[tuple[str, int]]:
-        """Return service-specific gRPC channel options."""
-        return []
+        """gRPC channel options: 64 MiB messages, as upstream e2e_challenge."""
+        limit = 64 * 1024 * 1024
+        return [
+            ("grpc.max_receive_message_length", limit),
+            ("grpc.max_send_message_length", limit),
+        ]
 
     async def _open_connection(self) -> None:
         """Open gRPC connection."""

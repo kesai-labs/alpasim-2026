@@ -93,6 +93,8 @@ enum RolloutErrorCode {
     ROLLOUT_ERROR_CODE_NONE = 0;
     ROLLOUT_ERROR_CODE_UNSPECIFIED = 1;
     ROLLOUT_ERROR_CODE_INVALID_SCENE = 2;
+    // The bundled render call failed (renderer infrastructure, not the driver).
+    ROLLOUT_ERROR_CODE_RENDERER_INFRASTRUCTURE = 3;
 }
 
 message SimulationReturn {

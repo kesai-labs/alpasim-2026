@@ -45,6 +45,7 @@ def _make_config() -> SimpleNamespace:
                 max_scenes_per_renderer=None,
             ),
             max_rollout_retries=2,
+            retry_renderer_failures_only=False,
         ),
         network=SimpleNamespace(),
     )

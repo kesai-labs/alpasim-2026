@@ -150,17 +150,43 @@ class EventBasedRollout:
         context_timestamps = ego_traj.timestamps_us
 
         # Build initial dynamics from GT derivatives at each context timestamp.
+        # The derivatives are in the local frame; DynamicState is in the rig
+        # frame, so rotate them by the ego yaw (as upstream's e2e_challenge).
         gt_velocities = gt.velocities()
+        gt_accelerations = gt.accelerations()
         gt_yaw_rates = gt.yaw_rates()
         gt_ts = gt.timestamps_us
 
         n_context = len(context_timestamps)
         initial_dynamics = np.zeros((n_context, 12), dtype=np.float64)
+        velocities_in_local = np.empty((n_context, 3), dtype=np.float64)
+        accelerations_in_local = np.empty((n_context, 3), dtype=np.float64)
         for i in range(3):
-            initial_dynamics[:, i] = np.interp(
+            velocities_in_local[:, i] = np.interp(
                 context_timestamps, gt_ts, gt_velocities[:, i]
             )
+            accelerations_in_local[:, i] = np.interp(
+                context_timestamps, gt_ts, gt_accelerations[:, i]
+            )
+        cos_yaw = np.cos(ego_traj.yaws)
+        sin_yaw = np.sin(ego_traj.yaws)
+        initial_dynamics[:, 0] = (
+            cos_yaw * velocities_in_local[:, 0] + sin_yaw * velocities_in_local[:, 1]
+        )
+        initial_dynamics[:, 1] = (
+            -sin_yaw * velocities_in_local[:, 0] + cos_yaw * velocities_in_local[:, 1]
+        )
+        initial_dynamics[:, 2] = velocities_in_local[:, 2]
         initial_dynamics[:, 5] = np.interp(context_timestamps, gt_ts, gt_yaw_rates)
+        initial_dynamics[:, 6] = (
+            cos_yaw * accelerations_in_local[:, 0]
+            + sin_yaw * accelerations_in_local[:, 1]
+        )
+        initial_dynamics[:, 7] = (
+            -sin_yaw * accelerations_in_local[:, 0]
+            + cos_yaw * accelerations_in_local[:, 1]
+        )
+        initial_dynamics[:, 8] = accelerations_in_local[:, 2]
 
         self.ego_trajectory = geometry.DynamicTrajectory.from_trajectory_and_dynamics(
             ego_traj, initial_dynamics
@@ -575,6 +601,8 @@ class EventBasedRollout:
                     session_config=DriverSessionConfig(
                         sensorsim_cameras=available_camera_protos,
                         scene_id=self.unbound.scene_id,
+                        ego_aabb=self.unbound.ego_aabb,
+                        rig_to_ego_aabb=self.unbound.transform_ego_coords_ds_to_aabb,
                     ),
                 )
             )

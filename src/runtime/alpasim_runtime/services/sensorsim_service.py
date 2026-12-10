@@ -30,7 +30,7 @@ from alpasim_grpc.v0.sensorsim_pb2 import (
 from alpasim_grpc.v0.sensorsim_pb2_grpc import SensorsimServiceStub
 from alpasim_runtime.camera_catalog import CameraCatalog
 from alpasim_runtime.config import SimulationConfig
-from alpasim_runtime.errors import InvalidSceneError
+from alpasim_runtime.errors import InvalidSceneError, RendererInfrastructureError
 from alpasim_runtime.services.service_base import ServiceBase, SessionInfo
 from alpasim_runtime.services.session_configs import RendererSessionConfig
 from alpasim_runtime.telemetry.rpc_wrapper import profiled_rpc_call
@@ -474,15 +474,23 @@ class SensorsimService(ServiceBase[SensorsimServiceStub]):
 
         await session_info.broadcaster.broadcast(LogEntry(batch_render_request=request))
 
-        response: BatchRGBRenderReturn = await self._sensorsim_rpc(
-            "batch_render_rgb",
-            self.stub.batch_render_rgb,
-            request,
-        )
+        # Any failure of the bundled render is a renderer infrastructure
+        # failure, which the scheduler can retry on its own (as upstream's
+        # e2e_challenge does).
+        try:
+            response: BatchRGBRenderReturn = await self._sensorsim_rpc(
+                "batch_render_rgb",
+                self.stub.batch_render_rgb,
+                request,
+            )
 
-        images_with_metadata = self._batch_return_to_images(
-            response.items, triggers_by_camera
-        )
+            images_with_metadata = self._batch_return_to_images(
+                response.items, triggers_by_camera
+            )
+        except Exception as exc:
+            raise RendererInfrastructureError(
+                f"batch_render_rgb failed: {exc}"
+            ) from exc
         # NRE's BatchRGBRenderReturn carries no renderer->driver payload; second
         # element is None (kept for signature parity with renderers that do).
         return (images_with_metadata, None)

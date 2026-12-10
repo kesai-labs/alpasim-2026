@@ -67,11 +67,13 @@ class DriverService(ServiceBase[EgodriverServiceStub]):
         scene_id = cfg.scene_id
         sensorsim_cameras = cfg.sensorsim_cameras
 
-        rollout_spec = DriveSessionRequest.RolloutSpec(
-            vehicle=DriveSessionRequest.RolloutSpec.VehicleDefinition(
-                available_cameras=sensorsim_cameras,
-            ),
+        vehicle = DriveSessionRequest.RolloutSpec.VehicleDefinition(
+            available_cameras=sensorsim_cameras,
         )
+        if cfg.ego_aabb is not None and cfg.rig_to_ego_aabb is not None:
+            vehicle.bounding_box.CopyFrom(cfg.ego_aabb.to_grpc())
+            vehicle.rig_to_bounding_box.CopyFrom(pose_to_grpc(cfg.rig_to_ego_aabb))
+        rollout_spec = DriveSessionRequest.RolloutSpec(vehicle=vehicle)
 
         request = DriveSessionRequest(
             session_uuid=session_info.uuid,
@@ -286,6 +288,5 @@ class DriverService(ServiceBase[EgodriverServiceStub]):
             return direct_control, response.terminate_session
         if response.terminate_session:
             return None, True
-        raise ValueError(
-            "Driver response contains neither trajectory nor direct control"
-        )
+        # No decision set: an empty trajectory, as upstream's e2e_challenge parses it.
+        return trajectory_from_grpc(response.trajectory), False

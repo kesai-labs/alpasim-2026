@@ -626,6 +626,7 @@ class DaemonScheduler:
         runtime: WorkerRuntimeProtocol,
         scene_affine_dispatch: SceneAffineDispatchConfig,
         max_rollout_retries: int = 2,
+        retry_renderer_failures_only: bool = False,
         rollouts_dir: str | None = None,
     ) -> None:
         if max_rollout_retries < 0:
@@ -636,6 +637,7 @@ class DaemonScheduler:
         self._pools = pools
         self._runtime = runtime
         self._max_rollout_retries = max_rollout_retries
+        self._retry_renderer_failures_only = retry_renderer_failures_only
         self._rollouts_dir = rollouts_dir
         self._dispatch_lock = asyncio.Lock()
         self._required_service_names = (*BASE_SERVICE_NAMES, "renderer")
@@ -841,6 +843,11 @@ class DaemonScheduler:
         # INVALID_SCENE failures are deterministic: a retry reloads the same
         # scene and fails identically, so don't waste attempts on them.
         retryable = result.error_code != runtime_pb2.ROLLOUT_ERROR_CODE_INVALID_SCENE
+        if self._retry_renderer_failures_only:
+            retryable = (
+                result.error_code
+                == runtime_pb2.ROLLOUT_ERROR_CODE_RENDERER_INFRASTRUCTURE
+            )
         if (
             not result.success
             and retryable

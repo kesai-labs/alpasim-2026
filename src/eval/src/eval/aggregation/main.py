@@ -74,7 +74,7 @@ def _aggregate_metrics(
     modifiers: list[MetricAggregationModifiers],
     failed_rollouts: list[FailedRolloutInput] | None = None,
     scene_score_config: SceneScoreConfig | None = None,
-) -> ProcessedMetricDFs:
+) -> ProcessedMetricDFs | None:
     """
     Aggregate metrics from job directories.
 
@@ -90,6 +90,22 @@ def _aggregate_metrics(
             all_dfs.append(df)
 
     if not all_dfs:
+        if failed_rollouts:
+            # Every rollout failed: still write the summary, each rollout at
+            # score 0 (as upstream's e2e_challenge).
+            processing.write_results_summary_json(
+                pl.DataFrame(),
+                pl.DataFrame(),
+                str(aggregate_dir),
+                failed_rollouts=failed_rollouts,
+                scene_score_config=scene_score_config,
+            )
+            logger.warning(
+                "No metrics files were written; recorded %d failed rollout(s) "
+                "as zero-score terminal failures",
+                len(failed_rollouts),
+            )
+            return None
         raise ValueError(
             "No metrics files found in any job directory. Ensure either post-eval "
             "or in-runtime evaluation has completed successfully."
@@ -116,7 +132,7 @@ def _run_aggregation_core(
     aggregate_dir: pathlib.Path,
     cfg: EvalConfig,
     failed_rollouts: list[FailedRolloutInput] | None = None,
-) -> ProcessedMetricDFs:
+) -> ProcessedMetricDFs | None:
     """
     Core aggregation logic shared between runtime and CLI entry points.
 
@@ -147,6 +163,11 @@ def _run_aggregation_core(
         failed_rollouts=failed_rollouts,
         scene_score_config=cfg.scene_score,
     )
+    if processed_dfs is None:
+        logger.info(
+            "Aggregation complete with only failed rollout rows: %s", aggregate_dir
+        )
+        return None
     processed_dfs.save_to(aggregate_dir)
 
     logger.info("Aggregation complete. Results saved to %s", aggregate_dir)

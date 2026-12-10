@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from alpasim_grpc.v0.sensorsim_pb2 import AvailableCamerasReturn
-from alpasim_utils.geometry import Trajectory
+from alpasim_utils.geometry import Pose, Trajectory
 from alpasim_utils.scenario import AABB, TrafficObjects
 from alpasim_utils.scene_data_source import SceneDataSource
 
@@ -26,6 +26,8 @@ class DriverSessionConfig:
 
     sensorsim_cameras: list[AvailableCamerasReturn.AvailableCamera]
     scene_id: str | None = None
+    ego_aabb: AABB | None = None
+    rig_to_ego_aabb: Pose | None = None
 
 
 @dataclass(frozen=True)

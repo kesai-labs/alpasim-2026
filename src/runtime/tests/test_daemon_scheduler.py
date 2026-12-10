@@ -296,6 +296,69 @@ async def test_scheduler_does_not_retry_invalid_scene_failure(tmp_path: Path) ->
 
 
 @pytest.mark.asyncio
+async def test_scheduler_renderer_only_retry_skips_other_failures(
+    tmp_path: Path,
+) -> None:
+    """With retry_renderer_failures_only, a driver or runtime failure is final."""
+    runtime = _FakeRuntime()
+    scheduler = DaemonScheduler(
+        pools=_make_pools(capacity_per_service=1),
+        runtime=runtime,
+        scene_affine_dispatch=SceneAffineDispatchConfig(enabled=False),
+        max_rollout_retries=1,
+        retry_renderer_failures_only=True,
+        rollouts_dir=str(tmp_path),
+    )
+    await scheduler.submit_request("req-other", [_pending("j1")])
+
+    scheduler.on_result(
+        _result("req-other", "j1", success=False, error="driver went away")
+    )
+    completion = await scheduler.wait_request("req-other")
+
+    assert len(runtime.submitted_jobs) == 1
+    assert completion[0].error == "driver went away"
+
+    await scheduler.shutdown(reason="test cleanup")
+
+
+@pytest.mark.asyncio
+async def test_scheduler_renderer_only_retry_retries_renderer_failure(
+    tmp_path: Path,
+) -> None:
+    """With retry_renderer_failures_only, a renderer failure is run again."""
+    runtime = _FakeRuntime()
+    scheduler = DaemonScheduler(
+        pools=_make_pools(capacity_per_service=1),
+        runtime=runtime,
+        scene_affine_dispatch=SceneAffineDispatchConfig(enabled=False),
+        max_rollout_retries=1,
+        retry_renderer_failures_only=True,
+        rollouts_dir=str(tmp_path),
+    )
+    await scheduler.submit_request("req-render", [_pending("j1")])
+
+    scheduler.on_result(
+        _result(
+            "req-render",
+            "j1",
+            success=False,
+            error="renderer unavailable",
+            error_code=runtime_pb2.ROLLOUT_ERROR_CODE_RENDERER_INFRASTRUCTURE,
+        )
+    )
+    await scheduler.dispatch_once()
+    assert len(runtime.submitted_jobs) == 2
+    scheduler.on_result(_result("req-render", runtime.submitted_jobs[-1].job_id))
+
+    completion = await scheduler.wait_request("req-render")
+    assert len(completion) == 1
+    assert completion[0].success
+
+    await scheduler.shutdown(reason="test cleanup")
+
+
+@pytest.mark.asyncio
 async def test_scheduler_returns_successful_retry_instead_of_initial_failure() -> None:
     runtime = _FakeRuntime()
     scheduler = DaemonScheduler(

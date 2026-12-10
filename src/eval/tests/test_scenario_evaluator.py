@@ -94,11 +94,11 @@ def test_gt_dist_traveled_is_full_recording_distance(
     assert result.aggregated_metrics["gt_dist_traveled_m"] == pytest.approx(9.0)
 
 
-def test_first_driven_timestamp_uses_render_anchor(
+def test_first_driven_timestamp_counts_from_trajectory_start(
     minimal_eval_input: ScenarioEvalInput,
     default_eval_config: EvalConfig,
 ) -> None:
-    """Handover is anchored on render_start + force_gt, independent of the gap."""
+    """Scoring starts one control step past force_gt, from the trajectory start."""
     minimal_eval_input.force_gt_duration_us = 200_000
     minimal_eval_input.session_metadata.render_start_timestamp_us = 250_000
 
@@ -107,8 +107,9 @@ def test_first_driven_timestamp_uses_render_anchor(
     )
 
     assert simulation_result.first_driven_timestamp_us == (
-        minimal_eval_input.session_metadata.render_start_timestamp_us
+        minimal_eval_input.session_metadata.start_timestamp_us
         + minimal_eval_input.force_gt_duration_us
+        + minimal_eval_input.session_metadata.control_timestep_us
     )
 
 

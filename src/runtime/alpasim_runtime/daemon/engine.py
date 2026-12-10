@@ -310,6 +310,9 @@ class DaemonEngine:
                 runtime=worker_runtime,
                 scene_affine_dispatch=affine_config,
                 max_rollout_retries=runtime_context.config.user.max_rollout_retries,
+                retry_renderer_failures_only=(
+                    runtime_context.config.user.retry_renderer_failures_only
+                ),
                 rollouts_dir=os.path.join(self._log_dir, "rollouts"),
             )
         except Exception:
